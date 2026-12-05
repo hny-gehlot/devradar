@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/react'
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import { PageIcon, CommandPalette } from './Navigation.jsx'
@@ -109,6 +110,8 @@ const [theme, setTheme] = useState(() => {
   const submit = e => { e.preventDefault(); setQuery(q => ({language, keyword:page === 'Opportunities' ? '' : keyword.trim(), revision:q.revision+1})) }
   const fetched = [repos.fetched_at, issues.fetched_at].filter(Boolean).sort().at(-1)
   return <div className="shell">
+    <Analytics />
+    <Analytics /> 
     <a className="skip-link" href="#workspace">Skip to content</a>
     <CommandPalette dialogRef={palette} pages={pages} descriptions={descriptions} onNavigate={navigate}/>
     <aside className={`glass sidebar ${menuOpen ? 'menu-open' : ''}`}>
