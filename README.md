@@ -220,12 +220,29 @@ All routes are GET endpoints.
 | Route | Example query / purpose |
 | --- | --- |
 | `/api/health` | Service health |
-| `/api/repositories` | `?language=Python&keyword=machine%20learning` |
-| `/api/opportunities` | `?language=Python` |
+| `/api/repositories` | `?language=Python&keyword=machine%20learning&page=2` |
+| `/api/opportunities` | `?language=Python&page=2` |
 | `/api/recommendations` | `?language=Python&skills=pandas&interests=data%20analysis` |
 | `/api/response-insights` | Model predictions and evaluation report |
 | `/api/repository-health` | `?repository=pallets/flask` |
 | `/api/package-forecast` | `?package=pandas` |
+
+
+### Search totals and pagination
+
+- Dynamic repository and open issue totals reported by GitHub.
+- Language filtering and repository keyword search.
+- Load More functionality with up to 20 results per page.
+- Duplicate prevention using unique GitHub IDs.
+- Independent caching for each search page.
+- Existing rate-limit protection and stale-data handling.
+
+GitHub allows access to a maximum of 1,000 results per search
+(50 pages), even when the reported total is higher.
+
+Reported totals may change over time and may differ from the
+number of results displayed after additional filtering.
+Repository keywords filter repositories only, not open issues.
 
 Repository, opportunity and recommendation searches share a process-local cache and request budget:
 
@@ -364,7 +381,7 @@ npm run lint
 npm run build
 ```
 
-Recorded local release checks: **54 backend tests passed**, **7 watchlist tests passed**, production build and ESLint passed. The backend run reported two dependency deprecation warnings. Tests include mocked upstream requests, historical labelling, split safeguards, model serving, recommendation ranking, forecast processing, repository health and search-cache behavior. They do not independently validate live upstream data quality or model accuracy beyond the recorded evaluation.
+Recorded local release checks: **66 backend tests passed**, **7 watchlist tests passed**, production build and ESLint passed. The backend run reported two dependency deprecation warnings. Tests include mocked upstream requests, historical labelling, split safeguards, model serving, recommendation ranking, forecast processing, repository health and search-cache behavior. They do not independently validate live upstream data quality or model accuracy beyond the recorded evaluation.
 
 Production verification confirmed successful server startup, Swagger, major API responses, and live repository and opportunity counts on the public Overview. Full cross-device testing and sustained-load evaluation remain separate from these checks.
 
