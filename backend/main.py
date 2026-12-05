@@ -64,3 +64,15 @@ def opportunities(language: str = "Python"):
 # Experimental historical response model, independent of live search.
 from response_api import router as response_router
 app.include_router(response_router)
+
+from recommendations import rank_issues
+
+@app.get('/api/recommendations')
+def recommendations(language: str = 'Python', skills: str = Query(..., min_length=1, max_length=200), interests: str = Query('', max_length=200)):
+    profile = ' '.join([skills.strip(), interests.strip()]).strip()
+    if not skills.strip():
+        raise HTTPException(422, 'Enter at least one skill')
+    data, fetched = run_search('issues', f'is:issue is:open no:assignee label:"good first issue"{language_filter(language)}')
+    items = rank_issues(data['items'], profile)
+    return {'items': items, 'fetched_at': fetched, 'sample_size': len(data['items']),
+            'incomplete': data.get('incomplete_results', False), 'method': 'TF-IDF + cosine similarity'}
