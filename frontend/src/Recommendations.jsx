@@ -49,7 +49,7 @@ export default function Recommendations() {
       {loading?<div className="empty" role="status">Searching and ranking GitHub issues…</div>:result?<>
         <p>{result.items.length} text matches from {result.sample_size} unique GitHub search candidates · {result.method}</p>
         <p className="data-note">Up to 2 results per repository · {result.repository_count ?? 0} repositories · Title weighted 65%, description 35%. A selected language alone is not counted as a match when more specific terms are provided.</p>
-        <p className="data-note">Fetched {new Date(result.fetched_at).toLocaleString()}{result.incomplete?' · GitHub reported incomplete results.':''}{result.partial?' · Some targeted searches failed; showing partial results.':''}</p>
+        <p className="data-note">Fetched {new Date(result.fetched_at).toLocaleString()}{result.stale?' · Showing cached results because fresh data is temporarily unavailable. Verify issue availability on GitHub.':''}{result.incomplete?' · GitHub reported incomplete results.':''}{result.partial?' · Some targeted searches failed; showing partial results.':''}</p>
         {result.items.length? <div className="results">{result.items.map(item=><article className="rec-result" key={item.id}>
           <div className="rec-title"><div><small>{item.repository}</small><a href={item.url} target="_blank" rel="noreferrer">{item.title} ↗</a></div><strong>{item.similarity.toFixed(3)}</strong></div>
           <div className="insight-track" aria-hidden="true"><div style={{width:`${item.similarity*100}%`}}/></div>

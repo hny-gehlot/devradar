@@ -1,7 +1,6 @@
 import os
 from datetime import datetime, timezone
-from functools import lru_cache
-from time import monotonic
+from github_search import SearchCache
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
@@ -11,8 +10,9 @@ app = FastAPI(title="DevRadar API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET"], allow_headers=["*"],)
 LANGUAGES = {"Python", "JavaScript", "TypeScript", "Java", "Go", "Rust", "All"}
 
-@lru_cache(maxsize=128)
-def search_github(resource, query, bucket, per_page=20):
+search_cache = SearchCache()
+
+def _fetch_search(resource, query, per_page):
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "DevRadar-local", "X-GitHub-Api-Version": "2022-11-28"}
     if token := os.getenv("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
@@ -21,7 +21,8 @@ def search_github(resource, query, bucket, per_page=20):
     except httpx.RequestError as exc:
         raise HTTPException(502, "Could not reach GitHub. Try again later.") from exc
     if response.status_code in (403, 429):
-        raise HTTPException(503, "GitHub denied or rate-limited the request. Wait before trying again.")
+        seconds = search_cache.defer(response.headers)
+        raise HTTPException(503, f"GitHub denied or rate-limited the request. Try again in {seconds} seconds.", headers={"Retry-After": str(seconds)})
     if response.status_code == 401:
         raise HTTPException(503, "GitHub credentials rejected. Check the backend token.")
     if response.status_code != 200:
@@ -34,8 +35,14 @@ def search_github(resource, query, bucket, per_page=20):
         raise HTTPException(502, "Unexpected GitHub response.") from exc
     return data, datetime.now(timezone.utc).isoformat()
 
+def search_github(resource, query, per_page=20):
+    return search_cache.get((resource, query, per_page), lambda: _fetch_search(resource, query, per_page), bool(os.getenv("GITHUB_TOKEN")))
+
+# Preserve the existing test reset interface.
+search_github.cache_clear = search_cache.clear
+
 def run_search(resource, query, per_page=20):
-    return search_github(resource, query, int(monotonic() // 120), per_page)
+    return search_github(resource, query, per_page)
 
 def language_filter(language):
     if language not in LANGUAGES:
@@ -51,15 +58,15 @@ def repositories(language: str = "Python", keyword: str = Query("", max_length=6
     # Only plain search words; callers cannot add their own search qualifiers.
     if keyword and not all(c.isalnum() or c in " -_" for c in keyword):
         raise HTTPException(422, "Use plain search words")
-    data, fetched = run_search("repositories", f"{keyword} stars:>50 archived:false fork:false{language_filter(language)}".strip())
+    data, fetched, stale = run_search("repositories", f"{keyword} stars:>50 is:public archived:false fork:false{language_filter(language)}".strip())
     items = [{"id": x["id"], "name": x["full_name"], "description": x.get("description"), "stars": x["stargazers_count"], "language": x.get("language"), "url": x["html_url"], "updated_at": x.get("pushed_at")} for x in data["items"]]
-    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False)}
+    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False), "stale": stale}
 
 @app.get("/api/opportunities")
 def opportunities(language: str = "Python"):
-    data, fetched = run_search("issues", f'is:issue is:open no:assignee label:"good first issue"{language_filter(language)}')
+    data, fetched, stale = run_search("issues", f'is:issue is:open is:public no:assignee label:"good first issue"{language_filter(language)}')
     items = [{"id": x["id"], "title": x["title"], "repository": x["repository_url"].split("/repos/")[-1], "url": x["html_url"], "comments": x["comments"], "updated_at": x["updated_at"]} for x in data["items"] if "pull_request" not in x and x.get("state") == "open" and not x.get("assignees")]
-    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False)}
+    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False), "stale": stale}
 
 # Experimental historical response model, independent of live search.
 from response_api import router as response_router
@@ -73,7 +80,7 @@ def recommendations(language: str = 'Python', skills: str = Query(..., min_lengt
     if not skills.strip():
         raise HTTPException(422, 'Enter at least one skill')
     base = f'is:issue is:open is:public no:assignee label:"good first issue"{language_filter(language)}'
-    data, fetched = run_search('issues', base, 100)
+    data, fetched, stale = run_search('issues', base, 100)
     candidates = {x['id']: x for x in data['items']}
     incomplete = bool(data.get('incomplete_results', False))
     partial = False
@@ -81,20 +88,21 @@ def recommendations(language: str = 'Python', skills: str = Query(..., min_lengt
     terms = search_terms(skills, interests, language)
     for term in terms:
         try:
-            extra, timestamp = run_search('issues', f'{base} {term} in:title,body', 40)
+            extra, timestamp, extra_stale = run_search('issues', f'{base} {term} in:title,body', 40)
         except HTTPException as exc:
             if exc.status_code not in (502, 503):
                 raise
             partial = True
             break
         queries += 1
+        stale = stale or extra_stale
         fetched = min(fetched, timestamp)  # Oldest retrieval time in this combined sample.
         incomplete = incomplete or bool(extra.get('incomplete_results', False))
         for item in extra['items']:
             candidates[item['id']] = item
     items = rank_issues(candidates.values(), profile, language=language)
     return {'items': items, 'fetched_at': fetched, 'sample_size': len(candidates),
-            'incomplete': incomplete, 'partial': partial, 'queries_completed': queries,
+            'incomplete': incomplete, 'partial': partial, 'stale': stale, 'queries_completed': queries,
             'search_terms': terms, 'repository_count': len({x['repository'].lower() for x in items}),
             'method': 'Weighted TF-IDF + cosine similarity; diversified ranking'}
 
