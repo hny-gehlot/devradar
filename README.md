@@ -3,7 +3,7 @@
   <h1>DevRadar</h1>
   <p><strong>See what's next.</strong></p>
   <p>Developer intelligence, open-source discovery and experimental machine learning — in one workspace.</p>
-  <p><a href="https://devradar-bice.vercel.app">Live application</a> · <a href="https://devradar-gbdi.onrender.com/docs">API documentation</a> · <a href="#getting-started">Local setup</a></p>
+  <p><a href="https://devradarapp.vercel.app">Live application</a> · <a href="https://devradar-gbdi.onrender.com/docs">API documentation</a> · <a href="#getting-started">Local setup</a></p>
   <p>
     <img src="https://img.shields.io/badge/release-v1.2-7560ba" alt="Release v1.2" />
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12" />
