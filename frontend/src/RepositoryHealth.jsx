@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { normalizeRepository } from './watchlist.mjs'
 
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const date = value => value ? new Date(value).toLocaleString() : 'Unavailable'
 const count = value => value == null ? '—' : value.toLocaleString()
 
-export default function RepositoryHealth() {
-  const [repository, setRepository] = useState('pallets/flask')
+export default function RepositoryHealth({initialRepository, watchlist, onToggle}) {
+  const [repository, setRepository] = useState(initialRepository)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +49,7 @@ export default function RepositoryHealth() {
     {result&&<>
       <section className="glass panel health-overview">
         <div className="rec-title"><h2><a href={repo.url} target="_blank" rel="noreferrer">{repo.name} ↗</a></h2><span className="health-tag">{repo.archived===true?'Archived':repo.archived===false?'Not archived':'Archive status unknown'}</span></div>
+        <div className="watch-actions health-save"><button type="button" className="watch-button" aria-pressed={watchlist.includes(normalizeRepository(repo.name))} onClick={()=>onToggle(repo.name)}>{watchlist.includes(normalizeRepository(repo.name))?'★ Saved to watchlist':'☆ Save to watchlist'}</button></div>
         <p>{repo.description || 'No description provided.'}</p>
         <p className="data-note">{repo.language || 'Language unspecified'} · Default branch: {repo.default_branch || 'Unavailable'} · Last push: {date(repo.pushed_at)}</p>
         <p className="data-note">Fetched {date(result.fetched_at)}</p>
