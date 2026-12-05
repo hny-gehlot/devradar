@@ -79,3 +79,6 @@ def recommendations(language: str = 'Python', skills: str = Query(..., min_lengt
 
 from repository_health import router as health_router
 app.include_router(health_router)
+
+from package_forecast import router as forecast_router
+app.include_router(forecast_router)

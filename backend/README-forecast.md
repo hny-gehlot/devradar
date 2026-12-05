@@ -1,0 +1,7 @@
+# Package download forecasts
+
+GET `/api/package-forecast?package=pandas` uses the PyPI Stats overall download series, excluding known mirrors. A local cache in `data/raw/pypi/` (relative to repo root) retains successful fetches for 24 hours; do not commit it. No new keys or dependencies are needed. The allowed package list bounds requests. Source: https://pypistats.org/api/.
+
+Daily observations become full Monday–Sunday UTC totals. Only the most recent consecutive sequence of complete weeks is used, at least 16 weeks, with stale history rejected. Missing observations are never zero-filled. Last-week persistence and linear regression are compared on the four weeks preceding the final four test weeks. The selected model is refit through validation to evaluate the held-out test; it is then fit on all complete observations for four future weekly point estimates. The test set is small; the predictions are experimental and do not represent unique users or employment demand. Dates begin after the last observed week, potentially before today's date if the current week is underway.
+
+Run `python -m pytest -q` in backend; tests use synthetic and mocked inputs. Run frontend `npm run build`, `npm run lint` and `node --test tests/watchlist.test.mjs`. Local verification: stop backend before updating files, restart and select Forecasts, choose pandas, generate forecast; inspect chart, table and actual MAE. The live upstream was not verified in the build environment.
