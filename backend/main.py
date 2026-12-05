@@ -76,3 +76,6 @@ def recommendations(language: str = 'Python', skills: str = Query(..., min_lengt
     items = rank_issues(data['items'], profile)
     return {'items': items, 'fetched_at': fetched, 'sample_size': len(data['items']),
             'incomplete': data.get('incomplete_results', False), 'method': 'TF-IDF + cosine similarity'}
+
+from repository_health import router as health_router
+app.include_router(health_router)
