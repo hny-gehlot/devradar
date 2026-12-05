@@ -26,13 +26,15 @@ app.add_middleware(
 LANGUAGES = {"Python", "JavaScript", "TypeScript", "Java", "Go", "Rust", "All"}
 
 search_cache = SearchCache()
+PAGE_SIZE = 20
+MAX_SEARCH_PAGES = 50
 
-def _fetch_search(resource, query, per_page):
+def _fetch_search(resource, query, per_page, page=1):
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "DevRadar-local", "X-GitHub-Api-Version": "2022-11-28"}
     if token := os.getenv("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
     try:
-        response = httpx.get(f"https://api.github.com/search/{resource}", headers=headers, params={"q": query, "sort": "stars" if resource == "repositories" else "updated", "order": "desc", "per_page": per_page}, timeout=20)
+        response = httpx.get(f"https://api.github.com/search/{resource}", headers=headers, params={"q": query, "sort": "stars" if resource == "repositories" else "updated", "order": "desc", "per_page": per_page, "page": page}, timeout=20)
     except httpx.RequestError as exc:
         raise HTTPException(502, "Could not reach GitHub. Try again later.") from exc
     if response.status_code in (403, 429):
@@ -50,14 +52,18 @@ def _fetch_search(resource, query, per_page):
         raise HTTPException(502, "Unexpected GitHub response.") from exc
     return data, datetime.now(timezone.utc).isoformat()
 
-def search_github(resource, query, per_page=20):
-    return search_cache.get((resource, query, per_page), lambda: _fetch_search(resource, query, per_page), bool(os.getenv("GITHUB_TOKEN")))
+def search_github(resource, query, per_page=20, page=1):
+    return search_cache.get(
+        (resource, query, per_page, page),
+        lambda: _fetch_search(resource, query, per_page, page),
+        bool(os.getenv("GITHUB_TOKEN"))
+    )
 
 # Preserve the existing test reset interface.
 search_github.cache_clear = search_cache.clear
 
-def run_search(resource, query, per_page=20):
-    return search_github(resource, query, per_page)
+def run_search(resource, query, per_page=20, page=1):
+    return search_github(resource, query, per_page, page)
 
 def language_filter(language):
     if language not in LANGUAGES:
@@ -69,19 +75,54 @@ def health():
     return {"status": "ok"}
 
 @app.get("/api/repositories")
-def repositories(language: str = "Python", keyword: str = Query("", max_length=60)):
+def repositories(
+    language: str = "Python",
+    keyword: str = Query("", max_length=60),
+    page: int = Query(1, ge=1, le=MAX_SEARCH_PAGES)
+    ):
     # Only plain search words; callers cannot add their own search qualifiers.
     if keyword and not all(c.isalnum() or c in " -_" for c in keyword):
         raise HTTPException(422, "Use plain search words")
-    data, fetched, stale = run_search("repositories", f"{keyword} stars:>50 is:public archived:false fork:false{language_filter(language)}".strip())
+
+    data, fetched, stale = run_search(
+    "repositories",
+    f"{keyword} stars:>50 is:public archived:false fork:false{language_filter(language)}".strip(),
+    PAGE_SIZE,
+    page
+    )
     items = [{"id": x["id"], "name": x["full_name"], "description": x.get("description"), "stars": x["stargazers_count"], "language": x.get("language"), "url": x["html_url"], "updated_at": x.get("pushed_at")} for x in data["items"]]
-    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False), "stale": stale}
+    return {
+    "items": items,
+    "total_count": data.get("total_count"),
+    "returned_count": len(items),
+    "fetched_at": fetched,
+    "incomplete": data.get("incomplete_results", False),
+    "stale": stale,
+    "page": page,
+    "page_size": PAGE_SIZE
+    }
 
 @app.get("/api/opportunities")
-def opportunities(language: str = "Python"):
-    data, fetched, stale = run_search("issues", f'is:issue is:open is:public no:assignee label:"good first issue"{language_filter(language)}')
+def opportunities(
+    language: str = "Python",
+    page: int = Query(1, ge=1, le=MAX_SEARCH_PAGES)):
+    data, fetched, stale = run_search(
+    "issues",
+    f'is:issue is:open is:public no:assignee label:"good first issue"{language_filter(language)}',
+    PAGE_SIZE,
+    page
+    )
     items = [{"id": x["id"], "title": x["title"], "repository": x["repository_url"].split("/repos/")[-1], "url": x["html_url"], "comments": x["comments"], "updated_at": x["updated_at"]} for x in data["items"] if "pull_request" not in x and x.get("state") == "open" and not x.get("assignees")]
-    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False), "stale": stale}
+    return {
+    "items": items,
+    "total_count": data.get("total_count"),
+    "returned_count": len(items),
+    "fetched_at": fetched,
+    "incomplete": data.get("incomplete_results", False),
+    "stale": stale,
+    "page": page,
+    "page_size": PAGE_SIZE,
+    }
 
 # Experimental historical response model, independent of live search.
 from response_api import router as response_router
