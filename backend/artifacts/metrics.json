@@ -1,0 +1,180 @@
+{
+  "dataset": {
+    "n": 520,
+    "start_utc": "2026-06-03T10:44:40+00:00",
+    "end_utc": "2026-11-27T20:42:43+00:00",
+    "positive_rate": 0.4980769230769231
+  },
+  "splits": {
+    "train": {
+      "n": 305,
+      "start_utc": "2026-06-03T10:44:40+00:00",
+      "end_utc": "2026-09-05T01:51:49+00:00",
+      "positive_rate": 0.5409836065573771
+    },
+    "validation": {
+      "n": 65,
+      "start_utc": "2026-09-12T13:52:04+00:00",
+      "end_utc": "2026-11-09T12:22:00+00:00",
+      "positive_rate": 0.3230769230769231
+    },
+    "refit": {
+      "n": 377,
+      "start_utc": "2026-06-03T10:44:40+00:00",
+      "end_utc": "2026-11-09T12:22:00+00:00",
+      "positive_rate": 0.4960212201591512
+    },
+    "test": {
+      "n": 104,
+      "start_utc": "2026-11-16T17:40:07+00:00",
+      "end_utc": "2026-11-27T20:42:43+00:00",
+      "positive_rate": 0.5384615384615384
+    }
+  },
+  "repository_counts": {
+    "pytest-dev/pytest": 100,
+    "numpy/numpy": 100,
+    "scikit-learn/scikit-learn": 100,
+    "pandas-dev/pandas": 95,
+    "psf/requests": 47,
+    "pallets/flask": 45,
+    "fastapi/fastapi": 33
+  },
+  "validation_metrics": {
+    "prior_baseline": {
+      "n": 65,
+      "positive_rate": 0.3230769230769231,
+      "accuracy": 0.3230769230769231,
+      "f1": 0.4883720930232558,
+      "roc_auc": 0.5,
+      "average_precision": 0.3230769230769231,
+      "brier_score": 0.26618154755752177,
+      "confusion_matrix": [
+        [
+          0,
+          44
+        ],
+        [
+          0,
+          21
+        ]
+      ]
+    },
+    "repository_logistic": {
+      "n": 65,
+      "positive_rate": 0.3230769230769231,
+      "accuracy": 0.6,
+      "f1": 0.59375,
+      "roc_auc": 0.827922077922078,
+      "average_precision": 0.6589137980773705,
+      "brier_score": 0.19795317954933922,
+      "confusion_matrix": [
+        [
+          20,
+          24
+        ],
+        [
+          2,
+          19
+        ]
+      ]
+    },
+    "logistic_regression": {
+      "n": 65,
+      "positive_rate": 0.3230769230769231,
+      "accuracy": 0.6153846153846154,
+      "f1": 0.5901639344262295,
+      "roc_auc": 0.7916666666666666,
+      "average_precision": 0.695826441777458,
+      "brier_score": 0.22528803832611943,
+      "confusion_matrix": [
+        [
+          22,
+          22
+        ],
+        [
+          3,
+          18
+        ]
+      ]
+    },
+    "random_forest": {
+      "n": 65,
+      "positive_rate": 0.3230769230769231,
+      "accuracy": 0.5538461538461539,
+      "f1": 0.5671641791044776,
+      "roc_auc": 0.8122294372294373,
+      "average_precision": 0.722190620969704,
+      "brier_score": 0.23055172917257177,
+      "confusion_matrix": [
+        [
+          17,
+          27
+        ],
+        [
+          2,
+          19
+        ]
+      ]
+    }
+  },
+  "selected_model": "repository_logistic",
+  "test_metrics": {
+    "n": 104,
+    "positive_rate": 0.5384615384615384,
+    "accuracy": 0.625,
+    "f1": 0.6776859504132231,
+    "roc_auc": 0.6357886904761905,
+    "average_precision": 0.625065331010453,
+    "brier_score": 0.23607615370916316,
+    "confusion_matrix": [
+      [
+        24,
+        24
+      ],
+      [
+        15,
+        41
+      ]
+    ]
+  },
+  "test_prior_baseline": {
+    "n": 104,
+    "positive_rate": 0.5384615384615384,
+    "accuracy": 0.46153846153846156,
+    "f1": 0.0,
+    "roc_auc": 0.5,
+    "average_precision": 0.5384615384615384,
+    "brier_score": 0.2503218906767795,
+    "confusion_matrix": [
+      [
+        48,
+        0
+      ],
+      [
+        56,
+        0
+      ]
+    ]
+  },
+  "features": [
+    "repository",
+    "weekday",
+    "hour"
+  ],
+  "known_repositories": [
+    "fastapi/fastapi",
+    "numpy/numpy",
+    "pallets/flask",
+    "pandas-dev/pandas",
+    "psf/requests",
+    "pytest-dev/pytest",
+    "scikit-learn/scikit-learn"
+  ],
+  "limitations": [
+    "Selected repositories only; recent-first historical sampling.",
+    "Team association at collection time is a proxy for historical maintainer status.",
+    "Predicts from creation, not remaining wait for already-open issues.",
+    "Small observational dataset; probabilities not independently calibrated."
+  ]
+}

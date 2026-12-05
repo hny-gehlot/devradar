@@ -60,3 +60,7 @@ def opportunities(language: str = "Python"):
     data, fetched = run_search("issues", f'is:issue is:open no:assignee label:"good first issue"{language_filter(language)}')
     items = [{"id": x["id"], "title": x["title"], "repository": x["repository_url"].split("/repos/")[-1], "url": x["html_url"], "comments": x["comments"], "updated_at": x["updated_at"]} for x in data["items"] if "pull_request" not in x and x.get("state") == "open" and not x.get("assignees")]
     return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False)}
+
+# Experimental historical response model, independent of live search.
+from response_api import router as response_router
+app.include_router(response_router)

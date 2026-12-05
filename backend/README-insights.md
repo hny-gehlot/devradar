@@ -1,0 +1,3 @@
+# Experimental response insights
+
+Run the existing training script locally (`python train_model.py`) to generate a trusted artifact. Start FastAPI and the React app normally. `/api/response-insights` returns estimates for known repositories only, for a hypothetical issue created now, and the held-out report. It does not score already-open issues or provide technology forecasts. Missing/incompatible artifacts result in HTTP 503 while existing search routes remain available. Do not load untrusted joblib files or commit local model artifacts. The model is exploratory and not independently calibrated.
