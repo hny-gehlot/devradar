@@ -1,0 +1,62 @@
+import os
+from datetime import datetime, timezone
+from functools import lru_cache
+from time import monotonic
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI(title="DevRadar API", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET"], allow_headers=["*"],)
+LANGUAGES = {"Python", "JavaScript", "TypeScript", "Java", "Go", "Rust", "All"}
+
+@lru_cache(maxsize=128)
+def search_github(resource, query, bucket):
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DevRadar-local", "X-GitHub-Api-Version": "2022-11-28"}
+    if token := os.getenv("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        response = httpx.get(f"https://api.github.com/search/{resource}", headers=headers, params={"q": query, "sort": "stars" if resource == "repositories" else "updated", "order": "desc", "per_page": 20}, timeout=20)
+    except httpx.RequestError as exc:
+        raise HTTPException(502, "Could not reach GitHub. Try again later.") from exc
+    if response.status_code in (403, 429):
+        raise HTTPException(503, "GitHub denied or rate-limited the request. Wait before trying again.")
+    if response.status_code == 401:
+        raise HTTPException(503, "GitHub credentials rejected. Check the backend token.")
+    if response.status_code != 200:
+        raise HTTPException(502, "GitHub search failed.")
+    try:
+        data = response.json()
+        if not isinstance(data.get("items"), list):
+            raise ValueError("Missing items")
+    except (ValueError, AttributeError) as exc:
+        raise HTTPException(502, "Unexpected GitHub response.") from exc
+    return data, datetime.now(timezone.utc).isoformat()
+
+def run_search(resource, query):
+    return search_github(resource, query, int(monotonic() // 120))
+
+def language_filter(language):
+    if language not in LANGUAGES:
+        raise HTTPException(422, "Unsupported language")
+    return "" if language == "All" else f" language:{language}"
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+@app.get("/api/repositories")
+def repositories(language: str = "Python", keyword: str = Query("", max_length=60)):
+    # Only plain search words; callers cannot add their own search qualifiers.
+    if keyword and not all(c.isalnum() or c in " -_" for c in keyword):
+        raise HTTPException(422, "Use plain search words")
+    data, fetched = run_search("repositories", f"{keyword} stars:>50 archived:false fork:false{language_filter(language)}".strip())
+    items = [{"id": x["id"], "name": x["full_name"], "description": x.get("description"), "stars": x["stargazers_count"], "language": x.get("language"), "url": x["html_url"], "updated_at": x.get("pushed_at")} for x in data["items"]]
+    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False)}
+
+@app.get("/api/opportunities")
+def opportunities(language: str = "Python"):
+    data, fetched = run_search("issues", f'is:issue is:open no:assignee label:"good first issue"{language_filter(language)}')
+    items = [{"id": x["id"], "title": x["title"], "repository": x["repository_url"].split("/repos/")[-1], "url": x["html_url"], "comments": x["comments"], "updated_at": x["updated_at"]} for x in data["items"] if "pull_request" not in x and x.get("state") == "open" and not x.get("assignees")]
+    return {"items": items, "fetched_at": fetched, "incomplete": data.get("incomplete_results", False)}
