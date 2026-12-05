@@ -14,6 +14,13 @@ const descriptions = {Overview:'Your window into the evolving developer ecosyste
 const languages = ['Python', 'JavaScript', 'TypeScript', 'Java', 'Go', 'Rust', 'All']
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const empty = {items: [], fetched_at: null, incomplete: false}
+function formatTotal(result) {
+  if (!Number.isSafeInteger(result.total_count) || result.total_count < 0) {
+    return '—'
+  }
+
+  return result.total_count.toLocaleString()
+}
 
 async function fetchData(path, signal) {
   const response = await fetch(`${API}/api/${path}`, {signal})
@@ -29,6 +36,159 @@ function RepoList({items, watchlist, onToggle}) {
 }
 function IssueList({items}) {
   return items.length ? <div className="results">{items.map(r => <article className="result" key={r.id}><div><small>{r.repository}</small><a href={r.url} target="_blank" rel="noreferrer">{r.title} ↗</a><small>Good first issue · Check availability on GitHub</small></div><span className="stat">{r.comments} comments</span></article>)}</div> : <div className="empty">No matching issues found.</div>
+}
+
+function PaginatedResults({
+  resource,
+  initial,
+  query,
+  watchlist,
+  onToggle
+}) {
+  const [items, setItems] = useState(initial.items)
+  const [currentPage, setCurrentPage] = useState(initial.page || 1)
+  const [total, setTotal] = useState(initial.total_count)
+  const [lastCount, setLastCount] = useState(initial.items.length)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [stale, setStale] = useState(Boolean(initial.stale))
+  const [incomplete, setIncomplete] = useState(Boolean(initial.incomplete))
+
+  const requestRef = useRef(null)
+  const pageSize = initial.page_size || 20
+
+  useEffect(() => {
+    return () => requestRef.current?.abort()
+  }, [])
+
+  const hasMore = currentPage < 50 && (
+    Number.isSafeInteger(total)
+      ? currentPage * pageSize < Math.min(total, 1000)
+      : lastCount === pageSize
+  )
+
+  async function loadMore() {
+    if (requestRef.current || !hasMore) return
+
+    const controller = new AbortController()
+    requestRef.current = controller
+
+    setLoadingMore(true)
+    setLoadError('')
+
+    try {
+      const nextPage = currentPage + 1
+
+      const params = new URLSearchParams({
+        language: query.language,
+        page: String(nextPage)
+      })
+
+      if (resource === 'repositories') {
+        params.set('keyword', query.keyword)
+      }
+
+      const data = await fetchData(
+        `${resource}?${params}`,
+        controller.signal
+      )
+
+      if (controller.signal.aborted) return
+
+      setItems(previous => {
+        const unique = new Map(
+          previous.map(item => [item.id, item])
+        )
+
+        data.items.forEach(item => {
+          unique.set(item.id, item)
+        })
+
+        return [...unique.values()]
+      })
+
+      setCurrentPage(nextPage)
+      setTotal(data.total_count)
+      setLastCount(data.items.length)
+      setStale(previous => previous || Boolean(data.stale))
+      setIncomplete(previous => previous || Boolean(data.incomplete))
+
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setLoadError(
+          error instanceof TypeError
+            ? 'Unable to connect. Please try again.'
+            : error.message
+        )
+      }
+    } finally {
+      requestRef.current = null
+
+      if (!controller.signal.aborted) {
+        setLoadingMore(false)
+      }
+    }
+  }
+
+  return (
+    <>
+      {resource === 'repositories' ? (
+        <RepoList
+          items={items}
+          watchlist={watchlist}
+          onToggle={onToggle}
+        />
+      ) : (
+        <IssueList items={items} />
+      )}
+
+      <div className="pagination-footer">
+        <p className="data-note" aria-live="polite">
+          Showing {items.length.toLocaleString()} unique results
+          {Number.isSafeInteger(total)
+            ? ` · ${total.toLocaleString()} GitHub matches`
+            : ''}
+          {' · '}Page {currentPage}
+        </p>
+
+        {stale && (
+          <p className="data-note">
+            Some results may be from older cached data.
+          </p>
+        )}
+
+        {incomplete && (
+          <p className="data-note">
+            GitHub reported incomplete search results.
+          </p>
+        )}
+
+        {loadError && (
+          <p className="error" role="alert">
+            {loadError}
+          </p>
+        )}
+
+        {hasMore && (
+          <button
+            type="button"
+            className="action load-more"
+            disabled={loadingMore}
+            onClick={loadMore}
+          >
+            {loadingMore ? 'Loading results…' : 'Load more'}
+          </button>
+        )}
+
+        {!hasMore && currentPage === 50 && (
+          <p className="data-note">
+            GitHub search limit reached. Refine your search
+            to discover more results.
+          </p>
+        )}
+      </div>
+    </>
+  )
 }
 
 export default function App() {
@@ -111,7 +271,6 @@ const [theme, setTheme] = useState(() => {
   const fetched = [repos.fetched_at, issues.fetched_at].filter(Boolean).sort().at(-1)
   return <div className="shell">
     <Analytics />
-    <Analytics /> 
     <a className="skip-link" href="#workspace">Skip to content</a>
     <CommandPalette dialogRef={palette} pages={pages} descriptions={descriptions} onNavigate={navigate}/>
     <aside className={`glass sidebar ${menuOpen ? 'menu-open' : ''}`}>
@@ -128,14 +287,46 @@ const [theme, setTheme] = useState(() => {
       <section className="hero"><h1>{page==='Overview'?"See what's next.":page}</h1><p>{descriptions[page]}</p></section>
       {page==='Overview' && <section className="overview-shortcuts" aria-label="Explore DevRadar">{[{page:'Recommendations',title:'Find your next contribution',note:'Match live issues to your skills.'},{page:'Repository health',title:'Inspect a repository',note:'Understand maintenance activity.'},{page:'Forecasts',title:'Explore momentum',note:'See weekly package forecasts.'}].map(item=><button type="button" className="glass shortcut" key={item.page} onClick={()=>navigate(item.page)}><span className="shortcut-icon"><PageIcon name={item.page}/></span><span><strong>{item.title}</strong><small>{item.note}</small></span><PageIcon name="Arrow"/></button>)}</section>}
       {watchNotice && <div className="watch-notice" role="status">{watchNotice}<button type="button" className="watch-button" onClick={()=>setWatchNotice('')} aria-label="Dismiss watchlist message">Dismiss</button></div>}
-      {needsData && <><form className="glass filters" onSubmit={submit}><label>Language<select value={language} onChange={e=>setLanguage(e.target.value)}>{languages.map(l=><option key={l}>{l}</option>)}</select></label>{page!=='Opportunities'&&<label>Repository keyword<input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="e.g. machine learning" maxLength={60}/></label>}<button className="action" disabled={loading}>Search / refresh</button></form><p className="data-note">Showing {query.language} results · Up to 20 matches per search · Cached for up to ten minutes.</p>{error&&<p role="alert" className="glass error">{error}</p>}{(repos.stale || issues.stale) && (
+      {needsData && <><form className="glass filters" onSubmit={submit}><label>Language<select value={language} onChange={e=>setLanguage(e.target.value)}>{languages.map(l=><option key={l}>{l}</option>)}</select></label>{page!=='Opportunities'&&<label>Repository keyword<input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="e.g. machine learning" maxLength={60}/></label>}<button className="action" disabled={loading}>Search / refresh</button></form><p className="data-note">Showing {query.language} results · Up to 20 results per page · Cached for up to ten minutes.</p>{error&&<p role="alert" className="glass error">{error}</p>}{(repos.stale || issues.stale) && (
   <p className="data-note" role="status">
     Showing cached results because fresh GitHub data
     is temporarily unavailable.
   </p>
 )}
 {(repos.incomplete||issues.incomplete)&&<p className="data-note">GitHub reported incomplete results.</p>}</>}
-      {page==='Overview'?<><section className="metrics" aria-label="Metrics">{[{label:'Repositories found',value:repos.fetched_at?repos.items.length:'—',note:'Current search sample'},{label:'Open opportunities',value:issues.fetched_at?issues.items.length:'—',note:'Unassigned good first issues'},{label:'Package forecasts',value:'10',note:'Supported Python packages · Visit Forecasts'}].map(m=><article className="glass metric" key={m.label}><div className="metric-label"><p>{m.label}</p><PageIcon name={m.label==='Repositories found'?'Explore':m.label==='Open opportunities'?'Opportunities':'Forecasts'}/></div><strong>{m.value}</strong><small>{m.note}</small></article>)}</section><section className="glass panel"><div className="panel-heading"><h2>Repository discovery</h2><button type="button" className="text-action" onClick={()=>navigate('Explore')}>View all <PageIcon name="Arrow"/></button></div><p>Popular repositories by stars, not growth predictions.</p>{loading?<div className="empty">Loading repositories…</div>:repos.fetched_at?<RepoList items={repos.items.slice(0,5)} watchlist={watchlist} onToggle={toggleWatch}/>:<div className="empty">Repository data unavailable.</div>}</section><section className="glass panel"><div className="panel-heading"><h2>On your radar</h2><button type="button" className="text-action" onClick={()=>navigate('Opportunities')}>View all <PageIcon name="Arrow"/></button></div><p>Recent beginner-labelled issues. Visit Recommendations for skill-based matching.</p>{loading?<div className="empty">Loading issues…</div>:issues.fetched_at?<IssueList items={issues.items.slice(0,5)}/>:<div className="empty">Issue data unavailable.</div>}</section></>:page==='Recommendations'?<Recommendations/>:page==='Response insights'?<ResponseInsights/>:page==='Repository health'?<RepositoryHealth initialRepository={healthRepository} watchlist={watchlist} onToggle={toggleWatch}/>:page==='Forecasts'?<Forecasts/>:page==='Watchlist'?<Watchlist items={watchlist} onToggle={toggleWatch} onInspect={inspectRepository}/>:page==='Explore'||page==='Opportunities'?<section className="glass panel"><h2>{page==='Explore'?'Repositories':'Contribution opportunities'}</h2>{loading?<div className="empty">Loading GitHub data…</div>:page==='Explore'?(repos.fetched_at?<RepoList items={repos.items} watchlist={watchlist} onToggle={toggleWatch}/>:<div className="empty">Repository data unavailable.</div>):(issues.fetched_at?<IssueList items={issues.items}/>:<div className="empty">Issue data unavailable.</div>)}</section>:<section className="glass panel"><h2>{page}</h2><div className="empty">{page==='Forecasts'?'Forecasts require historical training data and evaluation.':'Watchlist storage is not connected yet.'}</div></section>}
+      {page==='Overview'?<><section className="metrics" aria-label="Metrics">{[
+  {
+    label: 'Matching repositories',
+    value: formatTotal(repos),
+    note: repos.incomplete
+      ? 'Incomplete GitHub search'
+      : 'GitHub-reported search total'
+  },
+  {
+    label: 'Matching open issues',
+    value: formatTotal(issues),
+    note: issues.incomplete
+      ? 'Incomplete GitHub search'
+      : 'Unassigned good first issues · Language only'
+  },
+  {
+    label: 'Forecasting packages',
+    value: '10',
+    note: 'Supported Python packages'
+  }
+  ].map(m=><article className="glass metric" key={m.label}><div className="metric-label"><p>{m.label}</p><PageIcon name={m.label==='Matching repositories'?'Explore':m.label==='Matching open issues'?'Opportunities':'Forecasts'}/></div><strong>{m.value}</strong><small>{m.note}</small></article>)}</section><section className="glass panel"><div className="panel-heading"><h2>Repository discovery</h2><button type="button" className="text-action" onClick={()=>navigate('Explore')}>View all <PageIcon name="Arrow"/></button></div><p>Popular repositories by stars, not growth predictions.</p>{loading?<div className="empty">Loading repositories…</div>:repos.fetched_at?<RepoList items={repos.items.slice(0,5)} watchlist={watchlist} onToggle={toggleWatch}/>:<div className="empty">Repository data unavailable.</div>}</section><section className="glass panel"><div className="panel-heading"><h2>On your radar</h2><button type="button" className="text-action" onClick={()=>navigate('Opportunities')}>View all <PageIcon name="Arrow"/></button></div><p>Recent beginner-labelled issues. Visit Recommendations for skill-based matching.</p>{loading?<div className="empty">Loading issues…</div>:issues.fetched_at?<IssueList items={issues.items.slice(0,5)}/>:<div className="empty">Issue data unavailable.</div>}</section></>:page==='Recommendations'?<Recommendations/>:page==='Response insights'?<ResponseInsights/>:page==='Repository health'?<RepositoryHealth initialRepository={healthRepository} watchlist={watchlist} onToggle={toggleWatch}/>:page==='Forecasts'?<Forecasts/>:page==='Watchlist'?<Watchlist items={watchlist} onToggle={toggleWatch} onInspect={inspectRepository}/>:page==='Explore'||page==='Opportunities'?<section className="glass panel"><h2>{page==='Explore'?'Repositories':'Contribution opportunities'}</h2>{loading?<div className="empty">Loading GitHub data…</div>:page==='Explore'?(repos.fetched_at?<PaginatedResults
+  key={key}
+  resource="repositories"
+  initial={repos}
+  query={query}
+  watchlist={watchlist}
+  onToggle={toggleWatch}
+/>:<div className="empty">Repository data unavailable.</div>):(issues.fetched_at?<PaginatedResults
+  key={key}
+  resource="opportunities"
+  initial={issues}
+  query={query}
+/>:<div className="empty">Issue data unavailable.</div>)}</section>:<section className="glass panel"><h2>{page}</h2><div className="empty">{page==='Forecasts'?'Forecasts require historical training data and evaluation.':'Watchlist storage is not connected yet.'}</div></section>}
     </main>
   </div>
 }
