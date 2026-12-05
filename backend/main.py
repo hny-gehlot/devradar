@@ -12,12 +12,12 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 LANGUAGES = {"Python", "JavaScript", "TypeScript", "Java", "Go", "Rust", "All"}
 
 @lru_cache(maxsize=128)
-def search_github(resource, query, bucket):
+def search_github(resource, query, bucket, per_page=20):
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "DevRadar-local", "X-GitHub-Api-Version": "2022-11-28"}
     if token := os.getenv("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
     try:
-        response = httpx.get(f"https://api.github.com/search/{resource}", headers=headers, params={"q": query, "sort": "stars" if resource == "repositories" else "updated", "order": "desc", "per_page": 20}, timeout=20)
+        response = httpx.get(f"https://api.github.com/search/{resource}", headers=headers, params={"q": query, "sort": "stars" if resource == "repositories" else "updated", "order": "desc", "per_page": per_page}, timeout=20)
     except httpx.RequestError as exc:
         raise HTTPException(502, "Could not reach GitHub. Try again later.") from exc
     if response.status_code in (403, 429):
@@ -34,8 +34,8 @@ def search_github(resource, query, bucket):
         raise HTTPException(502, "Unexpected GitHub response.") from exc
     return data, datetime.now(timezone.utc).isoformat()
 
-def run_search(resource, query):
-    return search_github(resource, query, int(monotonic() // 120))
+def run_search(resource, query, per_page=20):
+    return search_github(resource, query, int(monotonic() // 120), per_page)
 
 def language_filter(language):
     if language not in LANGUAGES:
@@ -65,17 +65,38 @@ def opportunities(language: str = "Python"):
 from response_api import router as response_router
 app.include_router(response_router)
 
-from recommendations import rank_issues
+from recommendations import rank_issues, search_terms
 
 @app.get('/api/recommendations')
 def recommendations(language: str = 'Python', skills: str = Query(..., min_length=1, max_length=200), interests: str = Query('', max_length=200)):
     profile = ' '.join([skills.strip(), interests.strip()]).strip()
     if not skills.strip():
         raise HTTPException(422, 'Enter at least one skill')
-    data, fetched = run_search('issues', f'is:issue is:open no:assignee label:"good first issue"{language_filter(language)}')
-    items = rank_issues(data['items'], profile)
-    return {'items': items, 'fetched_at': fetched, 'sample_size': len(data['items']),
-            'incomplete': data.get('incomplete_results', False), 'method': 'TF-IDF + cosine similarity'}
+    base = f'is:issue is:open is:public no:assignee label:"good first issue"{language_filter(language)}'
+    data, fetched = run_search('issues', base, 100)
+    candidates = {x['id']: x for x in data['items']}
+    incomplete = bool(data.get('incomplete_results', False))
+    partial = False
+    queries = 1
+    terms = search_terms(skills, interests, language)
+    for term in terms:
+        try:
+            extra, timestamp = run_search('issues', f'{base} {term} in:title,body', 40)
+        except HTTPException as exc:
+            if exc.status_code not in (502, 503):
+                raise
+            partial = True
+            break
+        queries += 1
+        fetched = min(fetched, timestamp)  # Oldest retrieval time in this combined sample.
+        incomplete = incomplete or bool(extra.get('incomplete_results', False))
+        for item in extra['items']:
+            candidates[item['id']] = item
+    items = rank_issues(candidates.values(), profile, language=language)
+    return {'items': items, 'fetched_at': fetched, 'sample_size': len(candidates),
+            'incomplete': incomplete, 'partial': partial, 'queries_completed': queries,
+            'search_terms': terms, 'repository_count': len({x['repository'].lower() for x in items}),
+            'method': 'Weighted TF-IDF + cosine similarity; diversified ranking'}
 
 from repository_health import router as health_router
 app.include_router(health_router)

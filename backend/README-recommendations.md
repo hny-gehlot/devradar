@@ -1,11 +1,7 @@
-# DevRadar v0.6 — Content-based recommendations
+# Recommendations v2
 
-Run from backend with the existing virtual environment and ML requirements installed:
+The existing GET /api/recommendations endpoint accepts language, skills and interests. It searches public, open, unassigned issues labelled good first issue, using one broad query (up to 100 results) and up to three targeted title/body searches (40 each). Results are deduplicated by GitHub ID; closed, assigned, locked and pull request entries are excluded. Upstream failures in targeted searches are marked as partial results; a failed initial search returns an API error. Existing search caching applies.
 
-```
-python -m pytest -q
-```
+Ranking uses TF-IDF and a weighted combination of title cosine similarity (65%) and body cosine similarity (35%). The selected language alone is excluded from matching when specific profile terms exist. No-overlap issues are removed. At most two results per repository and 15 total are returned. These weights and caps are design heuristics, not tuned against relevance labels. Scores are textual similarities, not calibrated probabilities, difficulty estimates or guarantees of availability. The candidate pool remains bounded and search results may be incomplete. Actual recommendation quality needs user evaluation; check availability on GitHub before contributing.
 
-`GET /api/recommendations?language=Python&skills=pandas&interests=testing` ranks the same recent GitHub issue search sample as Opportunities. The existing GitHub cache is reused; profile text is not sent to GitHub. TF-IDF is fitted on the current candidate documents; cosine similarity compares the user's technical words to each issue. Results with no overlap are omitted. The displayed terms are the top weighted shared features. The score is not a probability or a measure of issue difficulty. Results are relative to a sample of up to 20 recent issues and may change as the sample changes. Availability should be checked on GitHub. No private data should be entered; the profile is a local API query string and may appear in server logs. This does not modify the saved response model or PostgreSQL database. No recommendation relevance benchmark yet; tests use synthetic documents and mocked API responses.
-
-Frontend: select Recommendations, enter a language and skills, submit, verify matches or explicit no-match state. Check existing Response insights and themes, then run `npm run build` and `npm run lint` from frontend.
+Run `python -m pytest -q` from backend and `npm run build` and `npm run lint` from frontend. Stop Uvicorn before copying new files, then restart after all files are installed.

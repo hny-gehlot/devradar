@@ -34,7 +34,7 @@ export default function Recommendations() {
   return <>
     <section className="glass panel rec-intro">
       <h2>Find your next contribution</h2>
-      <p>Describe what you know and what you want to work on. DevRadar ranks recent, unassigned issues labelled good first issue by text relevance.</p>
+      <p>Describe what you know and what you want to work on. DevRadar searches up to 220 public issue candidates across recent and skill-specific searches, then ranks their text relevance.</p>
       <form className="rec-form" onSubmit={submit}>
         <label>Programming language<select value={language} onChange={e=>setLanguage(e.target.value)}>{languages.map(l=><option key={l}>{l}</option>)}</select></label>
         <label>Skills <input value={skills} onChange={e=>setSkills(e.target.value)} placeholder="Python, Pandas, SQL" maxLength={200} required/></label>
@@ -47,14 +47,15 @@ export default function Recommendations() {
       <h2>On your radar</h2>
       {error&&<p className="error" role="alert">{error}</p>}
       {loading?<div className="empty" role="status">Searching and ranking GitHub issues…</div>:result?<>
-        <p>{result.items.length} text matches from {result.sample_size} recent GitHub search results · {result.method}</p>
-        <p className="data-note">Fetched {new Date(result.fetched_at).toLocaleString()}{result.incomplete?' · GitHub reported incomplete results.':''}</p>
+        <p>{result.items.length} text matches from {result.sample_size} unique GitHub search candidates · {result.method}</p>
+        <p className="data-note">Up to 2 results per repository · {result.repository_count ?? 0} repositories · Title weighted 65%, description 35%. A selected language alone is not counted as a match when more specific terms are provided.</p>
+        <p className="data-note">Fetched {new Date(result.fetched_at).toLocaleString()}{result.incomplete?' · GitHub reported incomplete results.':''}{result.partial?' · Some targeted searches failed; showing partial results.':''}</p>
         {result.items.length? <div className="results">{result.items.map(item=><article className="rec-result" key={item.id}>
           <div className="rec-title"><div><small>{item.repository}</small><a href={item.url} target="_blank" rel="noreferrer">{item.title} ↗</a></div><strong>{item.similarity.toFixed(3)}</strong></div>
           <div className="insight-track" aria-hidden="true"><div style={{width:`${item.similarity*100}%`}}/></div>
-          <small>Cosine similarity (0–1) · {item.comments} comments · Check availability on GitHub</small>
+          <small>Weighted text similarity (0–1) · {item.comments} comments · Check availability on GitHub</small>
           <div className="rec-tags" aria-label="Matched terms">{item.matched_terms.map(term=><span key={term}>{term}</span>)}</div>
-        </article>)}</div>:<div className="empty">No text matches in this sample. Try broader skills or a different language.</div>}
+        </article>)}</div>:<div className="empty">No relevant text matches in this sample. Try other technical skills or a different language.</div>}
       </>:!error&&<div className="empty">Enter your skills to discover matching issues.</div>}
     </section>
   </>
